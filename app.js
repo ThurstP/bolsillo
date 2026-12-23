@@ -87,8 +87,13 @@ const abonos=r=>db.rows.filter(x=>x.parent===r.id);
 const paid=d=>db.rows.find(r=>r.due===d.id);
 const tabs=['Registrar','Movimientos','Resumen','Obligaciones','Deudores'];
 function go(i){page=i;edit=null;filter='';msg='';render();scrollTo(0,0)}
-function render(){document.querySelector('nav').hidden=!db.opening;document.querySelector('nav').innerHTML=tabs.map((t,i)=>'<button aria-current="'+(page===i?'page':'false')+'" onclick="go('+i+')"><span>'+['＋','≡','◔','▤','♧'][i]+'</span>'+t+'</button>').join('');$('#titulo').textContent=!db.opening?'Empezar mi registro':edit?'Editar movimiento':page===3?'Deudas y obligaciones':tabs[page];$('#status').innerHTML=esc(msg)+(undo?btn('Deshacer','revert()'):'');$('#vista').innerHTML=!db.opening?openingView():edit?editor(db.rows.find(r=>r.id===edit)):[register,movements,summary,obligations,debtors][page]();if($('#entry'))updateEntry()}
-function register(){return projection(balances())+form()}
+function render(){document.querySelector('nav').hidden=!db.opening;document.querySelector('nav').innerHTML=tabs.map((t,i)=>'<button aria-current="'+(page===i?'page':'false')+'" onclick="go('+i+')"><span>'+['＋','≡','◔','▤','♧'][i]+'</span>'+t+'</button>').join('');$('#titulo').textContent=!db.opening?'Empezar mi registro':edit?'Editar movimiento':page===3?'Deudas y obligaciones':tabs[page];$('#status').innerHTML=esc(msg)+(undo?btn('Deshacer','revert()'):'');$('#vista').innerHTML=!db.opening?openingView():edit?editor(db.rows.find(r=>r.id===edit)):[register,movements,summary,obligations,debtors][page]();$('#monthControl').innerHTML=db.opening&&!edit&&page===2?'<input aria-label="Mes" type="month" value="'+esc(period)+'" onchange="if(this.value){period=this.value;render()}">':'';if($('#entry'))updateEntry()}
+function register(){
+  const b=balances();
+  return '<details class="cash-strip"><summary>Lo que tengo <strong>'+money(b.current)+' ▾</strong></summary>'+
+    '<p>Pagos pendientes · '+money(b.total)+'</p><p>Después de pagar todo'+(b.estimated?' (estimado)':'')+' · '+money(b.after)+'</p>'+
+    (b.unresolved?'<p>Hay pagos antiguos por revisar en Obligaciones.</p>':'')+'</details>'+form();
+}
 // En los registros antiguos, la primera persona y sus abonos no tenían identificador.
 function people(r){
   if(r.type==='Gasto' && r.people) return r.people;
@@ -130,30 +135,50 @@ function updateEntry(){
   const total=Number(usd?v.real.value:v.amount.value);
   const shared=boxes.reduce((n,box)=>n+Number(box.querySelector('[name=portion]').value),0);
   $('#mine').textContent=!boxes.length?'':!total?'Escribe el total en pesos para ver tu parte.':shared>total?'Las partes superan el total de la cuenta.':'Mi parte: '+money(total-shared);
-  f.querySelectorAll('[data-cat]').forEach(b=>b.disabled=!v.amount.value||+v.amount.value<=0);
+  const category=v.customCategory.value.trim();
+  for(const button of f.querySelectorAll('[data-cat]')){
+    button.setAttribute('aria-pressed',String(button.value.localeCompare(category,'es-CO',{sensitivity:'accent'})===0));
+  }
+  const saveButton=f.querySelector('.save-entry');
+  saveButton.textContent=edit?'Guardar cambios':kind==='Gasto'?'Guardar gasto':'Guardar movimiento';
+  saveButton.disabled=!category||!v.amount.value||Number(v.amount.value)<=0||!v.note.value.trim();
+}
+function chooseCategory(button){
+  const f=button.form;
+  f.elements.customCategory.value=button.value;
+  updateEntry();
+}
+function frequentCategories(){
+  const counts=new Map();
+  for(const r of db.rows)if(r.type==='Gasto'&&r.cat)counts.set(r.cat,(counts.get(r.cat)||0)+1);
+  const ranked=[...counts.keys()].sort((a,b)=>counts.get(b)-counts.get(a));
+  return [...new Set([...ranked,'Mercado','Restaurantes','Transporte','Pádel'])].slice(0,4);
 }
 function form(r={}){
   const parts=r.type==='Préstamo'?[]:people(r),next=Math.max(0,...parts.map(p=>p.slot))+1;
-  return '<form id="entry" data-next="'+next+'" oninput="updateEntry()" onchange="updateEntry()" onsubmit="entry(event)">'+
-    currencyField('¿Cuánto fue en total?','amount',r.usd??r.cop,'id="entryAmount" required min="0.01"',r.usd?'USD':'COP')+
-    field('¿Qué fue y por qué se movió esa plata?','note','text',r.note,'required maxlength="100" placeholder="Por ejemplo, almuerzo del domingo"')+
+  const chips=frequentCategories().map(c=>'<button type="button" data-cat value="'+esc(c)+'" aria-pressed="false" onclick="chooseCategory(this)">'+esc(c)+'</button>').join('');
+  return '<form id="entry" data-next="'+next+'" oninput="updateEntry()" onchange="updateEntry()" onsubmit="entry(event)"><button type="submit" disabled hidden></button>'+
+    '<section class="entry-card">'+
+    currencyField('Monto','amount',r.usd??r.cop,'id="entryAmount" required min="0.01"',r.usd?'USD':'COP')+
+    field('Motivo','note','text',r.note,'required maxlength="100" placeholder="Por ejemplo, partido con amigos"')+
+    '<div class="entry-pair">'+select('Tipo','kind',types,r.type)+
+    select('Medio','method',['Cuenta','Efectivo','Tarjeta'],r.method)+'</div>'+
+    field('¿Quién te pagó o cómo sabes que fue tu sueldo?','source','text',r.source)+
+    field('¿A quién le prestaste?','person','text',r.type==='Préstamo'?r.person:'')+'</section>'+
+    '<section class="entry-card"><h2>Categoría</h2><div class="category-grid">'+chips+'</div>'+
+    categoryInput(r.cat||'')+'</section>'+
+    '<details class="entry-options" '+(parts.length||r.usd||r.id?'open':'')+'><summary>Compartir cuenta, fecha y moneda</summary>'+
     '<details id="split" '+(parts.length?'open':'')+'><summary>Compartí esta cuenta</summary><div id="people">'+parts.map(personFields).join('')+'</div>'+
     btn('＋ Agregar persona','addPerson()')+'<p id="mine" aria-live="polite"></p></details>'+
-    '<details '+(r.id?'open':'')+'><summary>Fecha, moneda y más opciones</summary>'+
     select('Moneda','currency',['COP','USD'],r.usd?'USD':'COP')+
     num('¿Cuánto te cobraron en pesos? (si ya lo sabes)','real',r.usd?r.cop:'')+
     field('¿Qué día fue?','date','date',r.date||today(),'required')+
-    field('¿Qué día apareció en el banco? (opcional)','posted','date',r.posted)+
-    select('¿Qué tipo de movimiento fue?','kind',types,r.type)+
-    select('¿Por dónde se movió la plata?','method',['Cuenta','Efectivo','Tarjeta'],r.method)+
-    field('¿Quién te pagó o cómo sabes que fue tu sueldo?','source','text',r.source)+
-    field('¿A quién le prestaste?','person','text',r.type==='Préstamo'?r.person:'')+
-    '</details><h2>'+(r.id?'Toca una categoría para guardar los cambios':'Toca una categoría para guardar')+'</h2>'+
-    cats.map(c=>'<button data-cat value="'+c+'">'+c+(r.cat===c?' ✓':'')+'</button>').join('')+'<details '+(r.cat&&!cats.includes(r.cat)?'open':'')+'><summary>Más categorías</summary>'+
-    categoryInput(r.cat&&!cats.includes(r.cat)?r.cat:'')+'<button data-custom>Guardar con esta categoría</button></details></form>';
+    field('¿Qué día apareció en el banco? (opcional)','posted','date',r.posted)+'</details>'+
+    '<button type="submit" class="save-entry">Guardar gasto</button></form>';
 }
 function entry(e){
   e.preventDefault();
+  if(!e.submitter?.matches('.save-entry'))return;
   const f=e.target,v=Object.fromEntries(new FormData(f)),usd=v.currency==='USD'?+v.amount:null;
   const cop=usd?(v.real?+v.real:null):+v.amount,type=v.kind;
   const parts=type==='Gasto'?[...f.querySelectorAll('[data-slot]')].map(box=>({
@@ -170,7 +195,7 @@ function entry(e){
   if(type==='Préstamo'&&!v.person?.trim())return alert('Escribe el nombre de quien recibió el préstamo.');
   if(type==='Sueldo'&&!v.source?.trim())return alert('Cuéntame cómo sabes que este pago fue tu sueldo.');
   if(type==='Pago de tarjeta'&&v.method==='Tarjeta')return alert('Elige la cuenta o el efectivo que usaste para pagar la tarjeta.');
-  const cat=e.submitter?.hasAttribute('data-custom')?canonicalCategory(v.customCategory):e.submitter?.value||'Otros';
+  const cat=canonicalCategory(v.customCategory);
   if(!cat)return alert('Elige una categoría o escribe la tuya.');
   const r={id:edit||id(),date:v.date,posted:v.posted,type,cat,method:v.method,person:v.person?.trim(),people:parts,share,cop,usd,note:v.note,source:v.source};
   const updated=people(r);
@@ -190,7 +215,28 @@ function movements(){return journalView()+(filter?btn('Quitar filtro','go(1)'):'
 function notice(e){e.preventDefault();let f=e.target;save(()=>db.alerts.push({id:id(),note:f.note.value,amount:+f.amount.value}),'Aviso creado')}
 function linkNotice(e,i){e.preventDefault();save(()=>db.alerts.find(a=>a.id===i).link=+e.target.target.value,'Aviso vinculado')}
 function drill(c){page=1;filter=c;render()}
-function summary(){let rows=db.rows.filter(r=>r.date.startsWith(period)),sum=rows.reduce((s,r)=>s+spent(r),0);return field('Mes','month','month',period,'onchange="if(this.value){period=this.value;render()}"')+'<div class="hero">Gasto propio en COP<strong>'+money(sum)+'</strong>'+btn('Ver movimientos',"drill(true)")+'</div>'+[...new Set(rows.filter(r=>spent(r)>0).map(r=>r.cat))].map(c=>{let n=rows.filter(r=>r.cat===c).reduce((s,r)=>s+spent(r),0);return n?'<article>'+esc(c)+' · '+money(n)+' · '+(100*n/sum).toFixed(1)+' % '+'<button data-category="'+esc(c)+'" onclick="drill(this.dataset.category)">Ver</button>'+'</article>':''}).join('')+'<p>Falta saber qué fue o cuánto costó en pesos</p>'+list(rows.filter(r=>r.type==='Pendiente'||r.cop==null))+backupPanel()}
+function summary(){
+  const rows=db.rows.filter(r=>r.date.startsWith(period));
+  const amounts=new Map();
+  for(const r of rows){
+    const amount=spent(r);
+    if(amount>0)amounts.set(r.cat,(amounts.get(r.cat)||0)+amount);
+  }
+  const total=[...amounts.values()].reduce((sum,n)=>sum+n,0);
+  const percent=new Intl.NumberFormat('es-CO',{maximumFractionDigits:1});
+  const breakdown=[...amounts].sort((a,b)=>b[1]-a[1]).map(([cat,n])=>{
+    const share=100*n/total;
+    return '<button type="button" class="category-row" data-category="'+esc(cat)+'" onclick="drill(this.dataset.category)">'+
+      '<span class="row-heading"><span>'+esc(cat)+'</span><span>'+money(n)+' ›</span></span>'+
+      '<span class="share-track" aria-hidden="true"><span style="width:'+share+'%"></span></span>'+
+      '<small>'+percent.format(share)+' %</small></button>';
+  }).join('');
+  const pending=rows.filter(r=>r.type==='Pendiente'||r.cop==null);
+  return '<button type="button" class="summary-total" onclick="drill(true)" aria-label="Ver movimientos del gasto propio del mes: '+money(total)+'">Gasto propio del mes<strong>'+money(total)+'</strong></button>'+
+    '<article class="breakdown"><h2>En qué se fue</h2>'+(breakdown||'<p>Sin gastos propios este mes.</p>')+'</article>'+
+    '<details class="summary-link"><summary>Revisar pendientes ('+pending.length+')</summary>'+list(pending)+'</details>'+
+    '<details class="summary-link"><summary>Copia de mis datos</summary>'+backupPanel(true)+'</details>';
+}
 function addDue(e){e.preventDefault();let f=e.target,group=id();save(()=>{for(let i=0;i<+f.count.value;i++){let [y,m,day]=f.date.value.split('-').map(Number),last=new Date(Date.UTC(y,m+i,0)),date=new Date(Date.UTC(y,m+i-1,Math.min(day,last.getUTCDate()))).toISOString().slice(0,10);db.dues.push({id:id(),group,seq:i+1,date,name:f.concept.value,amount:+f.amount.value,usd:+f.usd.value||null,cat:canonicalCategory(f.customCategory.value)||'Servicios',type:f.kind.value})}},'Obligación creada')}
 function pay(e,i){e.preventDefault();let f=e.target,d=db.dues.find(x=>x.id===i);if(paid(d))return;save(()=>db.rows.push({id:id(),due:i,date:f.date.value,type:d.type,note:d.name,cat:d.cat||'Servicios',method:'Cuenta',cop:+f.amount.value,usd:d.usd,ref:'No incluido'}),'Pago vinculado a la obligación')}
 function debtDetail({r,p,payments,left},open){

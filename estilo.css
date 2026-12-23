@@ -5,3 +5,27 @@ input[type=month]::-webkit-date-and-time-value{text-align:left;min-width:0}
 .currency-field{display:flex;align-items:center;gap:6px;background:white;border:1px solid #aebab0;border-radius:9px;padding:0 10px;margin-top:5px;min-width:0}
 .currency-field:focus-within{outline:2px solid #52705f;outline-offset:1px}
 .currency-field input[type=text]{flex:1;width:0;min-width:0;border:0;margin:0;padding-left:0;outline:0}
+.titlebar,.cash-strip summary,.row-heading{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.titlebar{flex-wrap:wrap;margin:10px 0 18px}.titlebar h1{margin:0}
+#monthControl{max-width:100%;min-width:0}#monthControl:empty{display:none}
+#monthControl input{width:10.8em;font-size:16px;padding:7px}
+.cash-strip,.summary-total,.save-entry{border-radius:12px;background:#174d3d;color:#fffefa}
+.cash-strip{padding:0 14px}.cash-strip summary{min-height:50px}.cash-strip summary::-webkit-details-marker,.summary-link summary::-webkit-details-marker{display:none}
+.cash-strip p{margin:0;padding:0 0 10px}
+#entry{border:0;background:none;margin:0;padding:0}
+.entry-card,.summary-link{border:1px solid #d4dacf;border-radius:14px;background:#fffefa;padding:14px;margin:10px 0}
+.entry-card label{font-size:14px;margin:0 0 10px}.entry-card label:last-child{margin-bottom:0}
+.entry-card input,.entry-card select{font-size:16px}.entry-card #entryAmount{font:32px Georgia}
+.entry-card h2,.breakdown h2{font:600 18px system-ui;margin:0 0 10px}
+.entry-pair,.category-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.entry-pair label{margin:0}.category-grid{margin-bottom:10px}
+.category-grid button{margin:0;overflow-wrap:anywhere}.category-grid [aria-pressed=true]{background:#174d3d;color:white}
+.category-grid [aria-pressed=true]::after{content:' ✓'}
+.entry-options{padding:0 4px}.entry-options summary{min-height:44px}
+.save-entry,.summary-total{width:100%;margin:0;border:0}.save-entry{font-weight:600}
+.summary-total{text-align:left;padding:16px}.summary-total strong{display:block;font:34px Georgia;margin-top:4px}
+.category-row{width:100%;text-align:left;background:transparent;border:0;border-top:1px solid #d4dacf;border-radius:0;margin:0;padding:12px 0}
+.category-row:first-of-type{border-top:0}.category-row:last-child{padding-bottom:0}
+.row-heading>span:first-child{overflow-wrap:anywhere}.row-heading>span:last-child{white-space:nowrap}
+.share-track{display:block;height:5px;margin:7px 0 4px}.share-track span{display:block;height:100%;border-radius:4px;background:#59836e}
+.summary-link{padding:0 14px}.summary-link summary{list-style:none;min-height:48px;display:flex;align-items:center;justify-content:space-between}.summary-link summary::after{content:'›'}.summary-link[open] summary::after{transform:rotate(90deg)}

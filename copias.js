@@ -1,11 +1,11 @@
 'use strict';
 const backupFormat='mi-bolsillo';
-function backupPanel(){
-  return '<article><h2>Copia de mis datos</h2><p>Guarda tus cuentas en un archivo o recupera una copia que ya tengas.</p>'+
+function backupPanel(compact=false){
+  return (compact?'<div>':'<article><h2>Copia de mis datos</h2>')+'<p>Guarda tus cuentas en un archivo o recupera una copia que ya tengas.</p>'+
     btn('Guardar copia','downloadBackup()')+
     (db.opening?'':btn('Restaurar copia',"document.getElementById('backupFile').click()"))+
     '<input hidden type="file" id="backupFile" accept=".json,application/json" onchange="readBackup(this)">'+
-    '<div id="backupPreview" aria-live="polite"></div></article>';
+    '<div id="backupPreview" aria-live="polite"></div>'+(compact?'</div>':'</article>');
 }
 function downloadBackup(){
   const now=new Date();
