@@ -45,7 +45,7 @@ function validateBackup(file){
   }
   const dues=new Map(d.dues.map(x=>[x.id,x])), rows=new Map(d.rows.map(x=>[x.id,x]));
   for(const x of d.dues){
-    check(typeof x.name==='string'&&date(x.date)&&amount(x.seq)&&amount(x.group)&&amount(x.amount)&&
+    check((x.cat==null||typeof x.cat==='string')&&typeof x.name==='string'&&date(x.date)&&amount(x.seq)&&amount(x.group)&&amount(x.amount)&&
       ['Gasto','Pago de tarjeta'].includes(x.type)&&(x.usd==null||Number.isFinite(x.usd)&&x.usd>0));
   }
   const credits=new Map(),settled=new Set();

@@ -13,7 +13,72 @@ function id(){
 }
 const field=(title,name,type='text',value='',attrs='')=>'<label>'+title+'<input name="'+name+'" type="'+type+'" value="'+esc(value)+'" '+attrs+'></label>';
 const select=(title,name,options,val)=>'<label>'+title+'<select name="'+name+'">'+options.map(x=>'<option '+(x===val?'selected':'')+'>'+esc(x)+'</option>').join('')+'</select></label>';
-const num=(title,name,v='',attrs='')=>field(title,name,'number',v,'step="1" min="0" '+attrs);
+const suggestions=['Mercado','Restaurantes','Domicilios','Café','Arriendo','Energía','Agua','Internet','Celular','Gasolina','Parqueaderos','Peajes','Taxi','Bus','Pádel','Gimnasio','Farmacia','Consultas médicas','Ropa','Mascotas','Suscripciones','Viajes','Educación','Regalos'];
+function categoryNames(){
+  return [...new Set([...cats,...suggestions,...db.rows.map(r=>r.cat),...db.dues.map(d=>d.cat)].filter(Boolean))];
+}
+function categoryInput(value=''){
+  return field('Busca o escribe una categoría','customCategory','text',value,'list="categorias" maxlength="60" placeholder="Por ejemplo, Pádel"')+
+    '<datalist id="categorias">'+categoryNames().map(c=>'<option value="'+esc(c)+'"></option>').join('')+'</datalist>';
+}
+function canonicalCategory(value){
+  const name=value.trim().replace(/\s+/g,' ').normalize('NFC');
+  return categoryNames().find(c=>c.localeCompare(name,'es-CO',{sensitivity:'accent'})===0)||name;
+}
+function groupDigits(s){return s.replace(/\B(?=(\d{3})+(?!\d))/g,'.')}
+function currencyField(title,name,value='',attrs='',currency='COP'){
+  const [whole,frac]=String(value??'').split('.');
+  const formatted=groupDigits(whole)+(frac?','+frac:'');
+  return '<label>'+esc(title)+'<span class="currency-field"><span aria-hidden="true">'+(currency==='USD'?'US$':'$')+'</span>'+
+    '<input type="text" data-money="'+currency+'" inputmode="'+(currency==='USD'?'decimal':'numeric')+'" autocomplete="off" placeholder="0" value="'+esc(formatted)+'" '+attrs+'>'+
+    '<input type="hidden" name="'+name+'" value="'+esc(value)+'"></span></label>';
+}
+function syncAmount(input){
+  const hidden=input.nextElementSibling;
+  const raw=input.value.trim().replace(/^(?:US\$|\$)\s*/i,'');
+  const usd=input.dataset.money==='USD';
+  const digits=raw.replaceAll('.','');
+  const syntax=/^\d*(?:,\d{0,2})?$/.test(digits)&&(usd||!digits.includes(','));
+  const [whole,frac]=digits.split(',');
+  const number=digits?Number(digits.replace(',','.')):0;
+  const limit=input.getAttribute('max');
+  const ok=syntax&&Number.isSafeInteger(Math.round(number*(usd?100:1)))&&
+    (!digits||(number>=Number(input.getAttribute('min')||0)&&(limit===null||number<=Number(limit))));
+  input.setCustomValidity(ok?'':(usd?'Revisa el valor en dólares; usa coma para los centavos.':'Revisa el valor en pesos enteros y el saldo permitido.'));
+  hidden.value=ok&&digits?String(number):'';
+  if(!syntax)return;
+  const formatted=groupDigits(whole)+(frac!==undefined?','+frac:'');
+  if(input.value===formatted)return;
+  const count=input.value.slice(0,input.selectionStart).replace(/[^\d,]/g,'').length;
+  input.value=formatted;
+  let pos=0,seen=0;
+  while(pos<formatted.length&&seen<count){if(formatted[pos++]!=='.')seen++}
+  input.setSelectionRange(pos,pos);
+}
+// Intl keyboards sometimes send a dot for the decimal key, even with a Spanish locale.
+document.addEventListener('beforeinput',e=>{
+  const input=e.target;
+  if(input.dataset.money!=='USD'||e.inputType!=='insertText'||e.data!=='.')return;
+  e.preventDefault();
+  input.setRangeText(',',input.selectionStart,input.selectionEnd,'end');
+  input.dispatchEvent(new Event('input',{bubbles:true}));
+});
+document.addEventListener('paste',e=>{
+  const input=e.target;
+  if(!input.dataset.money||!e.clipboardData)return;
+  const value=e.clipboardData.getData('text').trim().replace(/^(?:US\$|\$)\s*/i,'');
+  let canonical=value;
+  if(input.dataset.money==='USD'&&/^\d+\.\d{1,2}$/.test(value))canonical=value.replace('.',',');
+  const valid=/^(?:\d+|\d{1,3}(?:\.\d{3})+)(?:,\d{1,2})?$/.test(canonical);
+  e.preventDefault();
+  if(!valid||(input.dataset.money==='COP'&&canonical.includes(','))){
+    alert('Revisa el importe. Por ejemplo, 125.000 en pesos o 20,99 en dólares.');return;
+  }
+  input.setRangeText(canonical.replaceAll('.',''),input.selectionStart,input.selectionEnd,'end');
+  input.dispatchEvent(new Event('input',{bubbles:true}));
+});
+document.addEventListener('input',e=>{if(e.target.matches('[data-money]'))syncAmount(e.target)},true);
+const num=(title,name,v='',attrs='')=>name==='count'?field(title,name,'number',v,'step="1" '+attrs):currencyField(title,name,v,attrs);
 const btn=(txt,action)=>'<button type="button" onclick="'+action+'">'+txt+'</button>';
 const spent=r=>r.type==='Gasto'&&r.cop!=null?r.cop-(r.share||0):0;
 const cash=r=>['Ingreso','Sueldo','Abono'].includes(r.type)?r.cop:['Gasto','Pago de tarjeta','Préstamo'].includes(r.type)&&r.method!=='Tarjeta'?-(r.cop||0):0;
@@ -52,6 +117,13 @@ function updateEntry(){
   for(const [key,show] of [['source',kind==='Sueldo'],['person',kind==='Préstamo'],['real',usd]]){
     v[key].closest('label').hidden=!show;v[key].disabled=!show;
   }
+  const main=f.querySelector('#entryAmount'),currency=usd?'USD':'COP';
+  if(main.dataset.money!==currency){
+    main.dataset.money=currency;main.inputMode=usd?'decimal':'numeric';
+    main.previousElementSibling.textContent=usd?'US$':'$';
+    syncAmount(main);
+  }
+  v.real.previousElementSibling.disabled=!usd;
   $('#split').hidden=kind!=='Gasto';
   const boxes=[...f.querySelectorAll('[data-slot]')];
   boxes.forEach(box=>box.disabled=kind!=='Gasto');
@@ -63,7 +135,7 @@ function updateEntry(){
 function form(r={}){
   const parts=r.type==='Préstamo'?[]:people(r),next=Math.max(0,...parts.map(p=>p.slot))+1;
   return '<form id="entry" data-next="'+next+'" oninput="updateEntry()" onchange="updateEntry()" onsubmit="entry(event)">'+
-    field('¿Cuánto fue en total?','amount','number',r.usd??r.cop,'id="amount" required step="any" min="0.01" inputmode="decimal"')+
+    currencyField('¿Cuánto fue en total?','amount',r.usd??r.cop,'id="entryAmount" required min="0.01"',r.usd?'USD':'COP')+
     field('¿Qué fue y por qué se movió esa plata?','note','text',r.note,'required maxlength="100" placeholder="Por ejemplo, almuerzo del domingo"')+
     '<details id="split" '+(parts.length?'open':'')+'><summary>Compartí esta cuenta</summary><div id="people">'+parts.map(personFields).join('')+'</div>'+
     btn('＋ Agregar persona','addPerson()')+'<p id="mine" aria-live="polite"></p></details>'+
@@ -77,7 +149,8 @@ function form(r={}){
     field('¿Quién te pagó o cómo sabes que fue tu sueldo?','source','text',r.source)+
     field('¿A quién le prestaste?','person','text',r.type==='Préstamo'?r.person:'')+
     '</details><h2>'+(r.id?'Toca una categoría para guardar los cambios':'Toca una categoría para guardar')+'</h2>'+
-    cats.map(c=>'<button data-cat value="'+c+'">'+c+(r.cat===c?' ✓':'')+'</button>').join('')+'</form>';
+    cats.map(c=>'<button data-cat value="'+c+'">'+c+(r.cat===c?' ✓':'')+'</button>').join('')+'<details '+(r.cat&&!cats.includes(r.cat)?'open':'')+'><summary>Más categorías</summary>'+
+    categoryInput(r.cat&&!cats.includes(r.cat)?r.cat:'')+'<button data-custom>Guardar con esta categoría</button></details></form>';
 }
 function entry(e){
   e.preventDefault();
@@ -97,7 +170,9 @@ function entry(e){
   if(type==='Préstamo'&&!v.person?.trim())return alert('Escribe el nombre de quien recibió el préstamo.');
   if(type==='Sueldo'&&!v.source?.trim())return alert('Cuéntame cómo sabes que este pago fue tu sueldo.');
   if(type==='Pago de tarjeta'&&v.method==='Tarjeta')return alert('Elige la cuenta o el efectivo que usaste para pagar la tarjeta.');
-  const r={id:edit||id(),date:v.date,posted:v.posted,type,cat:e.submitter?.value||'Otros',method:v.method,person:v.person?.trim(),people:parts,share,cop,usd,note:v.note,source:v.source};
+  const cat=e.submitter?.hasAttribute('data-custom')?canonicalCategory(v.customCategory):e.submitter?.value||'Otros';
+  if(!cat)return alert('Elige una categoría o escribe la tuya.');
+  const r={id:edit||id(),date:v.date,posted:v.posted,type,cat,method:v.method,person:v.person?.trim(),people:parts,share,cop,usd,note:v.note,source:v.source};
   const updated=people(r);
   const previous=db.rows.find(x=>x.id===edit);
   if(previous && people(previous).some(p=>{
@@ -111,13 +186,13 @@ function entry(e){
 function editor(r){if(!r.parent&&!r.due)return form(r);return '<form onsubmit="adjust(event)">'+num('Monto en COP','amount',r.cop,'required min="1"')+field('Fecha','date','date',r.date,'required')+'<button>Guardar corrección</button></form>'}
 function adjust(e){e.preventDefault();let r=db.rows.find(x=>x.id===edit),f=e.target;if(r.parent){let origin=db.rows.find(x=>x.id===r.parent),part=people(origin).find(p=>p.slot===(r.slot??0)),other=paymentsFor(origin,part.slot).filter(x=>x!==r).reduce((s,x)=>s+x.cop,0);if(other+Number(f.amount.value)>part.amount)return alert('El abono supera el saldo pendiente.')}const reason=prompt('¿Por qué corriges este registro?')?.trim();if(!reason)return;if(f.date.value>today())return alert('Elige hoy o una fecha anterior.');save(()=>{r.cop=+f.amount.value;r.date=f.date.value;edit=null},'Corrección guardada',reason)}
 function list(rows){return rows.slice().sort((a,b)=>b.date.localeCompare(a.date)||b.id-a.id).map(r=>'<article><b>'+esc(r.note||r.cat||r.type)+'</b> · '+(r.cop==null?'COP pendiente':money(r.cop))+'<small>'+esc([r.date,r.type,r.cat,r.usd?'USD '+r.usd:'',r.posted?'Banco '+r.posted:''].filter(Boolean).join(' · '))+'</small> Efectivo '+money(cash(r))+(r.share?' · Propio '+money(spent(r)):'')+btn('Corregir','edit='+r.id+';render()')+'</article>').join('')||'<p>Sin movimientos.</p>'}
-function movements(){return journalView()+(filter?btn('Quitar filtro','go(1)'):'')+list(db.rows.filter(r=>!filter||(r.date.startsWith(period)&&spent(r)>0&&(filter==='Todo'||filter===r.cat))))+'<h2>Avisos simulados</h2><form onsubmit="notice(event)">'+num('Monto del aviso COP','amount','','required min="1"')+field('Descripción ficticia','note','text','','required')+'<button>Crear aviso</button></form>'+db.alerts.map(a=>'<article>'+esc(a.note)+' · '+money(a.amount)+(a.link?' · Vinculado a #'+a.link:'<form onsubmit="linkNotice(event,'+a.id+')"><select required name="target"><option value="">Elige el movimiento</option>'+db.rows.filter(r=>r.cop===a.amount&&!db.alerts.some(b=>b.link===r.id)).map(r=>'<option value="'+r.id+'">#'+r.id+' '+esc(r.note||r.cat)+' '+r.date+'</option>').join('')+'</select><button>Confirmar que es el mismo</button></form>')+'</article>').join('')}
+function movements(){return journalView()+(filter?btn('Quitar filtro','go(1)'):'')+list(db.rows.filter(r=>!filter||(r.date.startsWith(period)&&spent(r)>0&&(filter===true||filter===r.cat))))+'<h2>Avisos simulados</h2><p>Puedes anotar un aviso bancario ficticio y asociarlo a un movimiento. El aviso sirve como referencia y no cambia tu saldo.</p><form onsubmit="notice(event)">'+num('Monto del aviso COP','amount','','required min="1"')+field('Descripción ficticia','note','text','','required')+'<button>Crear aviso</button></form>'+db.alerts.map(a=>'<article>'+esc(a.note)+' · '+money(a.amount)+(a.link?' · Vinculado a #'+a.link:'<form onsubmit="linkNotice(event,'+a.id+')"><select required name="target"><option value="">Elige el movimiento</option>'+db.rows.filter(r=>r.cop===a.amount&&!db.alerts.some(b=>b.link===r.id)).map(r=>'<option value="'+r.id+'">#'+r.id+' '+esc(r.note||r.cat)+' '+r.date+'</option>').join('')+'</select><button>Confirmar que es el mismo</button></form>')+'</article>').join('')}
 function notice(e){e.preventDefault();let f=e.target;save(()=>db.alerts.push({id:id(),note:f.note.value,amount:+f.amount.value}),'Aviso creado')}
 function linkNotice(e,i){e.preventDefault();save(()=>db.alerts.find(a=>a.id===i).link=+e.target.target.value,'Aviso vinculado')}
 function drill(c){page=1;filter=c;render()}
-function summary(){let rows=db.rows.filter(r=>r.date.startsWith(period)),sum=rows.reduce((s,r)=>s+spent(r),0);return field('Mes en Colombia','month','month',period,'onchange="if(this.value){period=this.value;render()}"')+'<div class="hero">Gasto propio en COP<strong>'+money(sum)+'</strong>'+btn('Ver movimientos',"drill('Todo')")+'</div>'+cats.map(c=>{let n=rows.filter(r=>r.cat===c).reduce((s,r)=>s+spent(r),0);return n?'<article>'+c+' · '+money(n)+' · '+(100*n/sum).toFixed(1)+' % '+btn('Ver',"drill('"+c+"')")+'</article>':''}).join('')+'<p>Falta saber qué fue o cuánto costó en pesos</p>'+list(rows.filter(r=>r.type==='Pendiente'||r.cop==null))+backupPanel()}
-function addDue(e){e.preventDefault();let f=e.target,group=id();save(()=>{for(let i=0;i<+f.count.value;i++){let [y,m,day]=f.date.value.split('-').map(Number),last=new Date(Date.UTC(y,m+i,0)),date=new Date(Date.UTC(y,m+i-1,Math.min(day,last.getUTCDate()))).toISOString().slice(0,10);db.dues.push({id:id(),group,seq:i+1,date,name:f.concept.value,amount:+f.amount.value,usd:+f.usd.value||null,type:f.kind.value})}},'Obligación creada')}
-function pay(e,i){e.preventDefault();let f=e.target,d=db.dues.find(x=>x.id===i);if(paid(d))return;save(()=>db.rows.push({id:id(),due:i,date:f.date.value,type:d.type,note:d.name,cat:'Servicios',method:'Cuenta',cop:+f.amount.value,usd:d.usd,ref:'No incluido'}),'Pago vinculado a la obligación')}
+function summary(){let rows=db.rows.filter(r=>r.date.startsWith(period)),sum=rows.reduce((s,r)=>s+spent(r),0);return field('Mes','month','month',period,'onchange="if(this.value){period=this.value;render()}"')+'<div class="hero">Gasto propio en COP<strong>'+money(sum)+'</strong>'+btn('Ver movimientos',"drill(true)")+'</div>'+[...new Set(rows.filter(r=>spent(r)>0).map(r=>r.cat))].map(c=>{let n=rows.filter(r=>r.cat===c).reduce((s,r)=>s+spent(r),0);return n?'<article>'+esc(c)+' · '+money(n)+' · '+(100*n/sum).toFixed(1)+' % '+'<button data-category="'+esc(c)+'" onclick="drill(this.dataset.category)">Ver</button>'+'</article>':''}).join('')+'<p>Falta saber qué fue o cuánto costó en pesos</p>'+list(rows.filter(r=>r.type==='Pendiente'||r.cop==null))+backupPanel()}
+function addDue(e){e.preventDefault();let f=e.target,group=id();save(()=>{for(let i=0;i<+f.count.value;i++){let [y,m,day]=f.date.value.split('-').map(Number),last=new Date(Date.UTC(y,m+i,0)),date=new Date(Date.UTC(y,m+i-1,Math.min(day,last.getUTCDate()))).toISOString().slice(0,10);db.dues.push({id:id(),group,seq:i+1,date,name:f.concept.value,amount:+f.amount.value,usd:+f.usd.value||null,cat:canonicalCategory(f.customCategory.value)||'Servicios',type:f.kind.value})}},'Obligación creada')}
+function pay(e,i){e.preventDefault();let f=e.target,d=db.dues.find(x=>x.id===i);if(paid(d))return;save(()=>db.rows.push({id:id(),due:i,date:f.date.value,type:d.type,note:d.name,cat:d.cat||'Servicios',method:'Cuenta',cop:+f.amount.value,usd:d.usd,ref:'No incluido'}),'Pago vinculado a la obligación')}
 function debtDetail({r,p,payments,left},open){
   return '<details '+(open?'open':'')+'><summary>'+esc(r.note||r.cat||r.type)+' · '+esc(r.date)+'</summary>'+
     '<p>Su parte: '+money(p.amount)+' · Falta por pagar: <b>'+money(left)+'</b></p>'+

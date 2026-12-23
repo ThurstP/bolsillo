@@ -62,9 +62,9 @@ function obligations(){
     '<article><b>Total pendiente · '+money(b.total)+'</b><small>Cuotas que vencen este mes · '+money(monthDue)+'</small></article>'+
     '<form onsubmit="addDue(event)"><h2>Agregar una obligación</h2>'+field('¿Qué tienes que pagar?','concept','text','','required')+
     num('¿Cuánto vale cada pago? (COP)','amount','','min="1" required')+
-    field('Si es en dólares, ¿cuántos USD por cuota?','usd','number','','min="0.01" step="0.01"')+
+    currencyField('Si es en dólares, ¿cuántos USD por cuota?','usd','','min="0.01"','USD')+
     field('¿Cuándo vence el primer pago?','date','date',today(),'required')+
     num('¿Cuántos pagos mensuales son?','count',1,'min="1" max="120" required')+
-    select('Tipo de pago','kind',['Gasto','Pago de tarjeta'])+'<button>Agregar a la lista</button></form>'+
+    select('Tipo de pago','kind',['Gasto','Pago de tarjeta'])+categoryInput('Servicios')+'<button>Agregar a la lista</button></form>'+
     (b.posted.size?'<details><summary>Pagos realizados ('+b.posted.size+')</summary>'+list([...b.posted.values()])+'</details>':'');
 }
